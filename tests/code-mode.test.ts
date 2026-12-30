@@ -470,6 +470,32 @@ describe('protocol', () => {
     ])
   })
 
+  test('literalCalls masks regexes after keywords and unquotes single-quoted keys', () => {
+    for (const kw of [
+      'return',
+      'typeof',
+      'case',
+      'do',
+      'else',
+      'in',
+      'of',
+      'new',
+      'delete',
+      'void',
+      'throw',
+      'yield',
+      'await',
+    ]) {
+      expect(literalCalls(`${kw} /'/.test(s) ? 'call("mcp__s__fake")' : 0`)).toEqual([])
+    }
+    expect(literalCalls('const div = obj.return / 2; call("mcp__s__real")')).toEqual([
+      { tool: 'mcp__s__real', line: 1, keys: [] },
+    ])
+    expect(literalCalls(`await call("mcp__s__t", { 'it\\'s': 1, 'a\\':b': 2, 'x"y': 3 })`)).toEqual([
+      { tool: 'mcp__s__t', line: 1, keys: ["it's", "a':b", 'x"y'] },
+    ])
+  })
+
   test('declarationKeys reads names, required names and index signatures', () => {
     expect(
       declarationKeys(

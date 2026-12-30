@@ -577,6 +577,21 @@ export const mergeArgNames = (
 
 // A regular expression literal starts where a value can start.
 const REGEX_BEFORE = new Set(['', '(', ',', '=', ':', '[', '!', '&', '|', '?', '{', '}', ';'])
+const REGEX_KEYWORDS = new Set([
+  'return',
+  'typeof',
+  'case',
+  'do',
+  'else',
+  'in',
+  'of',
+  'new',
+  'delete',
+  'void',
+  'throw',
+  'yield',
+  'await',
+])
 
 /**
  * The code with the text of comments, strings, template literals and regular
@@ -609,7 +624,7 @@ export const maskCode = (code: string): string => {
       blank(i + 1, Math.min(k, code.length))
       last = c
       i = k + 1
-    } else if (c === '/' && REGEX_BEFORE.has(last)) {
+    } else if (c === '/' && (REGEX_BEFORE.has(last) || REGEX_KEYWORDS.has(last))) {
       let k = i + 1
       let inClass = false
       while (k < code.length && code[k] !== '\n' && (inClass || code[k] !== '/')) {
@@ -620,8 +635,13 @@ export const maskCode = (code: string): string => {
       blank(i + 1, Math.min(k, code.length))
       last = '/'
       i = k + 1
+    } else if (/[\w$]/.test(c)) {
+      let k = i + 1
+      while (k < code.length && /[\w$]/.test(code[k]!)) k++
+      last = last === '.' ? 'a' : code.slice(i, k)
+      i = k
     } else {
-      if (!/\s/.test(c)) last = /[\w$]/.test(c) ? 'a' : c
+      if (!/\s/.test(c)) last = c
       i++
     }
   }
@@ -659,9 +679,12 @@ const startOf = (masked: string, [from, to]: [number, number]): number => {
 }
 
 const unquote = (q: string, text: string): string => {
-  if (q !== '"') return text
+  const escaped =
+    q === '"'
+      ? text
+      : text.replace(/\\(.)|"/g, (m, ch: string | undefined) => (m === '"' ? '\\"' : ch === "'" ? "'" : m))
   try {
-    return JSON.parse(`"${text}"`) as string
+    return JSON.parse(`"${escaped}"`) as string
   } catch {
     return text
   }
@@ -707,9 +730,9 @@ const objectKeys = (code: string, masked: string, parts: [number, number][]): st
     const text = code.slice(from, part[1])
     if (masked.slice(from, part[1]).trim() === '') continue
     const plain = /^([A-Za-z_$][\w$]*|\d+)\s*(:|$)/.exec(masked.slice(from, part[1]).trimEnd())
-    const quoted = /^(["'])(.*?)\1\s*:/.exec(text)
+    const quoted = /^("((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)')\s*:/.exec(text)
     if (plain !== null && !(plain[2] === '' && /^\d/.test(plain[1]!))) keys.push(plain[1]!)
-    else if (quoted !== null) keys.push(unquote(quoted[1]!, quoted[2]!))
+    else if (quoted !== null) keys.push(quoted[2] !== undefined ? unquote('"', quoted[2]) : unquote("'", quoted[3]!))
     else return undefined
   }
   return keys
@@ -730,9 +753,9 @@ export const declarationKeys = (declaration: string): ArgSpec | undefined => {
     const from = startOf(masked, part)
     const text = declaration.slice(from, part[1]).replace(/^readonly\s+/, '')
     if (text.startsWith('[')) spec.isOpen = true
-    const member = /^(?:([A-Za-z_$][\w$]*)|(["'])(.*?)\2)(\?)?\s*:/.exec(text)
+    const member = /^(?:([A-Za-z_$][\w$]*)|"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)')(\?)?\s*:/.exec(text)
     if (member === null) continue
-    const name = member[1] ?? unquote(member[2]!, member[3]!)
+    const name = member[1] ?? (member[2] !== undefined ? unquote('"', member[2]) : unquote("'", member[3]!))
     spec.names.push(name)
     if (member[4] !== '?') spec.required.push(name)
   }
